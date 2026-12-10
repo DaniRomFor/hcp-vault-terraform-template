@@ -1,0 +1,30 @@
+# Copy to terraform.tfvars and adjust. terraform.tfvars is git-ignored.
+
+# hcp_project_id = "00000000-0000-0000-0000-000000000000"
+name_prefix = "acme"
+environment = "prod"
+
+# --- HVN --------------------------------------------------------------------
+cloud_provider = "azure"      # "aws" | "azure"
+region         = "westeurope" # e.g. eu-west-1 for AWS
+hvn_cidr       = "172.25.16.0/20"
+
+# --- Cluster ----------------------------------------------------------------
+# plus_* = "Standard" in the HCP portal | standard_* = "Essentials" | dev = "Development"
+vault_tier = "plus_small"
+
+# Production: private endpoint + peering/transit gateway.
+# Labs/PoCs: public endpoint restricted with ip_allowlist.
+public_endpoint = false
+proxy_endpoint  = "DISABLED"
+# ip_allowlist = [
+#   { address = "203.0.113.10/32", description = "Office egress" },
+# ]
+
+major_version_upgrade = {
+  upgrade_type            = "SCHEDULED"
+  maintenance_window_day  = "SUNDAY"
+  maintenance_window_time = "WINDOW_12AM_4AM"
+}
+
+create_bootstrap_admin_token = true

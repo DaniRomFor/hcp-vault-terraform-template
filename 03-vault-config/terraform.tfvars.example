@@ -1,0 +1,179 @@
+# Copy to terraform.tfvars and adjust. terraform.tfvars is git-ignored.
+# Secrets (OIDC client secret, Vault token) are NEVER placed here: use
+# environment variables (see ../scripts/vault-env.sh) or workspace variables.
+
+vault_addr           = "https://acme-vault-prod-private-vault-00000000.00000000.z1.hashicorp.cloud:8200"
+vault_root_namespace = "admin"
+
+namespaces = {
+
+  # ===========================================================================
+  # "admin": the top-level HCP namespace (not created, only configured).
+  # Platform-wide access: Vault admins, auditors and Terraform itself.
+  # Policies: policies/admin/*.hcl
+  # ===========================================================================
+  admin = {
+    create_namespace        = false
+    include_common_policies = false
+
+    oidc = {
+      enabled   = true
+      tenant_id = "00000000-0000-0000-0000-000000000000" # Entra tenant ID
+      client_id = "00000000-0000-0000-0000-000000000000" # App registration (client) ID
+      roles = {
+        default = {} # every user can sign in; access comes from groups below
+      }
+      groups = {
+        vault-admins = {
+          idp_group_id = "11111111-1111-1111-1111-111111111111" # Entra group Object ID
+          policies     = ["vault-admins"]
+        }
+        vault-auditors = {
+          idp_group_id = "22222222-2222-2222-2222-222222222222"
+          policies     = ["vault-auditors"]
+        }
+      }
+    }
+
+    # Break-glass account in case Entra ID is unavailable. Store its password
+    # in a safe and monitor its use in the audit log.
+    userpass = {
+      enabled = true
+      users = {
+        breakglass = { policies = ["vault-admins"], token_ttl = "30m" }
+      }
+    }
+
+    # HCP Terraform workload identity, replaces the bootstrap admin token.
+    # Workspace variables: TFC_VAULT_PROVIDER_AUTH=true, TFC_VAULT_ADDR,
+    # TFC_VAULT_NAMESPACE=admin, TFC_VAULT_RUN_ROLE=terraform, TFC_VAULT_AUTH_PATH=jwt-tfc
+    jwt = {
+      enabled            = true
+      path               = "jwt-tfc"
+      description        = "HCP Terraform dynamic credentials"
+      oidc_discovery_url = "https://app.terraform.io"
+      bound_issuer       = "https://app.terraform.io"
+      roles = {
+        terraform = {
+          bound_audiences = ["vault.workload.identity"]
+          user_claim      = "terraform_full_workspace"
+          bound_claims = {
+            sub = "organization:my-org:project:hcp-vault:workspace:hcp-vault-config:run_phase:*"
+          }
+          token_policies = ["terraform"]
+          token_ttl      = 1200
+        }
+      }
+    }
+  }
+
+  # ===========================================================================
+  # team-a: application team with KV v2, OIDC for developers and AppRole for
+  # legacy apps. Policies: policies/_common/*.hcl + policies/team-a/*.hcl
+  # ===========================================================================
+  team-a = {
+    custom_metadata = {
+      owner       = "team-a@acme.com"
+      cost_center = "CC-1001"
+    }
+
+    secrets_engines = {
+      secret = {
+        type        = "kv"
+        description = "KV v2 for team-a applications"
+        options     = { version = "2" }
+      }
+    }
+
+    oidc = {
+      enabled   = true
+      tenant_id = "00000000-0000-0000-0000-000000000000"
+      client_id = "00000000-0000-0000-0000-000000000000"
+      roles = {
+        default = {}
+      }
+      groups = {
+        team-a-admins = {
+          idp_group_id = "33333333-3333-3333-3333-333333333333"
+          policies     = ["namespace-admin"]
+        }
+        team-a-developers = {
+          idp_group_id = "44444444-4444-4444-4444-444444444444"
+          policies     = ["kv-write"]
+        }
+      }
+    }
+
+    approle = {
+      enabled = true
+      roles = {
+        billing-api = {
+          token_policies    = ["kv-read"]
+          token_ttl         = 1200
+          token_max_ttl     = 3600
+          secret_id_ttl     = 2592000 # 30 days
+          token_bound_cidrs = ["10.10.0.0/16"]
+        }
+      }
+    }
+  }
+
+  # ===========================================================================
+  # team-b: Transit (encryption as a service) + KV, GitHub Actions via JWT.
+  # Shows inline policies in addition to policies/team-b/*.hcl.
+  # ===========================================================================
+  team-b = {
+    secrets_engines = {
+      kv = {
+        type    = "kv"
+        options = { version = "2" }
+      }
+      transit = {
+        type        = "transit"
+        description = "Encryption as a service"
+      }
+    }
+
+    policies = {
+      ci-deployer = <<-EOT
+        path "kv/data/ci/*" {
+          capabilities = ["read"]
+        }
+      EOT
+    }
+
+    oidc = {
+      enabled   = true
+      tenant_id = "00000000-0000-0000-0000-000000000000"
+      client_id = "00000000-0000-0000-0000-000000000000"
+      roles = {
+        default = {}
+      }
+      groups = {
+        team-b-admins = {
+          idp_group_id = "55555555-5555-5555-5555-555555555555"
+          policies     = ["namespace-admin"]
+        }
+      }
+    }
+
+    jwt = {
+      enabled            = true
+      path               = "jwt-github"
+      description        = "GitHub Actions OIDC"
+      oidc_discovery_url = "https://token.actions.githubusercontent.com"
+      bound_issuer       = "https://token.actions.githubusercontent.com"
+      roles = {
+        deploy = {
+          bound_audiences = ["https://github.com/acme"]
+          user_claim      = "repository"
+          bound_claims = {
+            repository = "acme/payments-service"
+            ref        = "refs/heads/main"
+          }
+          token_policies = ["ci-deployer", "transit-encrypt"]
+        }
+      }
+    }
+  }
+}

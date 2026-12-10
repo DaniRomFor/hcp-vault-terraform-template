@@ -1,0 +1,25 @@
+# Copy to terraform.tfvars and adjust.
+
+# tenant_id = "00000000-0000-0000-0000-000000000000"
+app_display_name = "HashiCorp Vault (HCP) - OIDC - prod"
+
+# One UI callback per namespace/mount (with and without ?namespace=) + CLI.
+# Run "terraform output oidc_redirect_uris" in 03-vault-config to get the exact list.
+redirect_uris = [
+  "https://acme-vault-prod.vault.00000000.z1.hashicorp.cloud:8200/ui/vault/auth/oidc/oidc/callback",
+  "https://acme-vault-prod.vault.00000000.z1.hashicorp.cloud:8200/ui/vault/auth/oidc/oidc/callback?namespace=admin",
+  "https://acme-vault-prod.vault.00000000.z1.hashicorp.cloud:8200/ui/vault/auth/oidc/oidc/callback?namespace=admin/team-a",
+  "https://acme-vault-prod.vault.00000000.z1.hashicorp.cloud:8200/ui/vault/auth/oidc/oidc/callback?namespace=admin/team-b",
+  "http://localhost:8250/oidc/callback",
+]
+
+group_membership_claims   = ["SecurityGroup"]
+enable_graph_group_lookup = false
+secret_rotation_days      = 180
+
+create_groups = {
+  "sg-vault-admins"       = "HCP Vault - platform administrators (admin namespace)"
+  "sg-vault-auditors"     = "HCP Vault - read-only auditors"
+  "sg-vault-team-a-admin" = "HCP Vault - team-a namespace administrators"
+  "sg-vault-team-a-dev"   = "HCP Vault - team-a developers"
+}
